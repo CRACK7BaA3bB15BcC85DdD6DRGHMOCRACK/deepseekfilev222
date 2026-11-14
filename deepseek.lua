@@ -1,4 +1,4 @@
--- Noclip + AntiTP + Notify + Keybind Menu + Themes (MaksimNeon)
+-- Noclip + AntiTP (toggle) + Notify + Keybind Menu + Themes (MaksimNeon) + BasePart fix
 if not game:IsLoaded() then game.Loaded:Wait() end
 task.wait(1)
 
@@ -10,6 +10,7 @@ local CoreGui = game:GetService("CoreGui")
 local lp = Players.LocalPlayer
 
 local noclip = false
+local antiTpEnabled = true
 local toggleKey = Enum.KeyCode.N
 local menuKey = Enum.KeyCode.RightShift
 local waitingForKey = nil
@@ -225,7 +226,7 @@ menuGui.IgnoreGuiInset = true
 menuGui.Parent = CoreGui
 
 local menu = Instance.new("Frame")
-menu.Size = UDim2.new(0, 280, 0, 250)
+menu.Size = UDim2.new(0, 280, 0, 290)
 menu.Position = UDim2.new(0, 20, 0, 20)
 menu.BackgroundColor3 = currentTheme.bg
 menu.BorderSizePixel = 0
@@ -349,6 +350,56 @@ tbStroke.Thickness = currentTheme.neon and 2 or 1
 tbStroke.Transparency = currentTheme.neon and 0 or 0.3
 tbStroke.Parent = themeBtn
 
+-- Кнопка Anti-TP
+local antiTpBtn = Instance.new("TextButton")
+antiTpBtn.Size = UDim2.new(1, 0, 0, 36)
+antiTpBtn.Position = UDim2.new(0, 0, 0, 148)
+antiTpBtn.BackgroundColor3 = currentTheme.button
+antiTpBtn.BorderSizePixel = 0
+antiTpBtn.Text = "Anti-TP: ON"
+antiTpBtn.TextColor3 = currentTheme.accent
+antiTpBtn.Font = Enum.Font.GothamMedium
+antiTpBtn.TextSize = 13
+antiTpBtn.AutoButtonColor = false
+antiTpBtn.Parent = content
+local atbCorner = Instance.new("UICorner")
+atbCorner.CornerRadius = UDim.new(0, 8)
+atbCorner.Parent = antiTpBtn
+local atbStroke = Instance.new("UIStroke")
+atbStroke.Color = currentTheme.stroke
+atbStroke.Thickness = currentTheme.neon and 2 or 1
+atbStroke.Transparency = currentTheme.neon and 0 or 0.3
+atbStroke.Parent = antiTpBtn
+
+local function updateAntiTpLabel()
+    if antiTpEnabled then
+        antiTpBtn.Text = "Anti-TP: ON"
+        antiTpBtn.TextColor3 = currentTheme.accent
+    else
+        antiTpBtn.Text = "Anti-TP: OFF"
+        antiTpBtn.TextColor3 = currentTheme.accentOff
+    end
+end
+updateAntiTpLabel()
+
+antiTpBtn.MouseButton1Click:Connect(function()
+    antiTpEnabled = not antiTpEnabled
+    updateAntiTpLabel()
+    if noclip then
+        if antiTpEnabled then
+            setupAntiTp()
+            notify("Anti-TP ON", currentTheme.accent)
+        else
+            if antiTpConnection then
+                antiTpConnection:Disconnect()
+                antiTpConnection = nil
+            end
+            lastGoodCFrame = nil
+            notify("Anti-TP OFF", currentTheme.accentOff)
+        end
+    end
+end)
+
 local function updateBindLabels()
     noclipBtn.Text = toggleKey.Name
     menuBtn.Text = menuKey.Name
@@ -436,6 +487,16 @@ local function applyTheme()
     tbStroke.Thickness = t.neon and 2 or 1
     tbStroke.Transparency = t.neon and 0 or 0.3
 
+    antiTpBtn.BackgroundColor3 = t.button
+    if antiTpEnabled then
+        antiTpBtn.TextColor3 = t.accent
+    else
+        antiTpBtn.TextColor3 = t.accentOff
+    end
+    atbStroke.Color = t.stroke
+    atbStroke.Thickness = t.neon and 2 or 1
+    atbStroke.Transparency = t.neon and 0 or 0.3
+
     for _, data in ipairs(activeNotifications) do
         if data.frame and data.frame.Parent then
             data.frame.BackgroundColor3 = t.bg
@@ -453,11 +514,12 @@ themeBtn.MouseButton1Click:Connect(function()
     applyTheme()
 end)
 
--- ================= NOCLIP =================
+-- ================= NOCLIP (фикс BasePart) =================
 local function applyNoclip()
     if not char or not char.Parent then return end
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("BasePart") then
+            -- Запоминаем оригинал ТОЛЬКО если ещё не записали
             if originalCollide[part] == nil then
                 originalCollide[part] = part.CanCollide
             end
@@ -470,28 +532,32 @@ local function removeNoclip()
     if not char or not char.Parent then return end
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("BasePart") then
+            -- Всегда восстанавливаем оригинал, если он есть
             if originalCollide[part] ~= nil then
                 part.CanCollide = originalCollide[part]
                 originalCollide[part] = nil
             end
         end
     end
+    -- На всякий случай очищаем таблицу полностью
+    originalCollide = {}
 end
 
 -- ================= ANTI-TP =================
 local function setupAntiTp()
+    if not antiTpEnabled then return end
     if antiTpConnection then antiTpConnection:Disconnect() end
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
 
     RunService.Heartbeat:Connect(function()
-        if noclip and hrp and hrp.Parent then
+        if noclip and antiTpEnabled and hrp and hrp.Parent then
             lastGoodCFrame = hrp.CFrame
         end
     end)
 
     antiTpConnection = hrp:GetPropertyChangedSignal("CFrame"):Connect(function()
-        if not noclip or not lastGoodCFrame then return end
+        if not noclip or not antiTpEnabled or not lastGoodCFrame then return end
         task.wait()
         if hrp and hrp.Parent and noclip then
             hrp.CFrame = lastGoodCFrame
@@ -533,11 +599,12 @@ UIS.InputBegan:Connect(function(input, gp)
         noclip = not noclip
         if noclip then
             applyNoclip()
-            setupAntiTp()
+            if antiTpEnabled then setupAntiTp() end
             notify("Noclip ON", currentTheme.accent)
         else
             removeNoclip()
             if antiTpConnection then antiTpConnection:Disconnect() antiTpConnection = nil end
+            lastGoodCFrame = nil
             notify("Noclip OFF", currentTheme.accentOff)
         end
     end
@@ -545,11 +612,12 @@ end)
 
 lp.CharacterAdded:Connect(function(newChar)
     char = newChar
-    originalCollide = {}
+    originalCollide = {} -- сброс при респавне
+    lastGoodCFrame = nil
     task.wait(0.5)
     if noclip then
         applyNoclip()
-        setupAntiTp()
+        if antiTpEnabled then setupAntiTp() end
     end
 end)
 
@@ -578,7 +646,7 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 local collapsed = false
-local fullSize = UDim2.new(0, 280, 0, 250)
+local fullSize = UDim2.new(0, 280, 0, 290)
 collapseBtn.MouseButton1Click:Connect(function()
     collapsed = not collapsed
     if collapsed then
@@ -592,4 +660,4 @@ collapseBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-print("[Noclip] Loaded. Menu: " .. menuKey.Name .. " | Noclip: " .. toggleKey.Name)
+print("[Noclip] Loaded. Menu: " .. menuKey.Name .. " | Noclip: " .. toggleKey.Name .. " | Anti-TP: " .. (antiTpEnabled and "ON" or "OFF"))
